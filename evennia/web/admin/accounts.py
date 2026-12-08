@@ -16,8 +16,7 @@ from django.http import Http404, HttpResponseRedirect
 from django.template.response import TemplateResponse
 from django.urls import path, reverse
 from django.utils.decorators import method_decorator
-from django.utils.html import escape
-from django.utils.safestring import mark_safe
+from django.utils.html import escape, format_html_join
 from django.utils.translation import gettext as _
 from django.views.decorators.debug import sensitive_post_parameters
 
@@ -305,13 +304,16 @@ class AccountAdmin(BaseUserAdmin):
         Get any currently puppeted objects (read only list)
 
         """
-        return mark_safe(
-            ", ".join(
-                '<a href="{url}">{name}</a>'.format(
-                    url=reverse("admin:objects_objectdb_change", args=[obj.id]), name=obj.db_key
-                )
-                for obj in ObjectDB.objects.filter(db_account=obj)
-            )
+        # Object names are not restricted, so they must be escaped here: an
+        # object named <img onerror=...> would otherwise run as script for the
+        # admin viewing this account.
+        return format_html_join(
+            ", ",
+            '<a href="{}">{}</a>',
+            (
+                (reverse("admin:objects_objectdb_change", args=[puppet.id]), puppet.db_key)
+                for puppet in ObjectDB.objects.filter(db_account=obj)
+            ),
         )
 
     puppeted_objects.help_text = (

@@ -82,6 +82,28 @@ class AdminTest(EvenniaWebTest):
     unauthenticated_response = 302
 
 
+class AccountAdminPuppetedObjectsTest(EvenniaWebTest):
+    """The account admin page lists puppeted objects by name, as links."""
+
+    def test_puppeted_object_names_are_escaped(self):
+        from django.contrib import admin
+
+        from evennia.accounts.models import AccountDB
+        from evennia.web.admin.accounts import AccountAdmin
+
+        payload = "<img src=x onerror=alert(1)>"
+        self.obj1.db_key = payload
+        self.obj1.db_account = self.account
+        self.obj1.save()
+
+        html = AccountAdmin(AccountDB, admin.site).puppeted_objects(self.account)
+
+        self.assertNotIn(payload, html)
+        self.assertIn("&lt;img src=x onerror=alert(1)&gt;", html)
+        url = reverse("admin:objects_objectdb_change", args=[self.obj1.id])
+        self.assertIn(f'<a href="{url}">', html)
+
+
 class IndexTest(EvenniaWebTest):
     url_name = "index"
 
