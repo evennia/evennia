@@ -316,7 +316,9 @@ so make sure you know which ports are available to use and reconfigure Evennia a
 To find commercial solutions, browse the web for "shell access", "VPS" or "Cloud services" in your
 region. You may find useful offers for "low cost" VPS hosting on [Low End Box][7]. The associated
 [Low End Talk][8] forum can be useful for health checking the many small businesses that offer
-"value" hosting, and occasionally for technical suggestions.
+"value" hosting, and occasionally for technical suggestions. [VPS Host Review][14] collects
+customer reviews, provider profiles and plan specifications for VPS providers, which can help when
+comparing hosts.
 
 There are all sorts of services available. Below are some international suggestions offered by
 Evennia users:
@@ -350,6 +352,7 @@ Evennia users:
 [11]: https://www.linode.com/
 [12]: https://azure.microsoft.com/en-us/pricing/details/app-service/windows/
 [13]: https://activity.huaweicloud.com/intl/en-us/free_packages/index.html
+[14]: https://vpshostreview.com/
 
 
 ### Cloud9
