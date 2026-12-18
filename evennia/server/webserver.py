@@ -13,6 +13,7 @@ a great example/aid on how to do this.)
 
 """
 
+import ipaddress
 import urllib.parse
 from urllib.parse import quote as urlquote
 
@@ -73,11 +74,18 @@ class HTTPChannelWithXForwardedFor(http.HTTPChannel):
             CLIENT = 0
             http.HTTPChannel.allHeadersReceived(self)
             req = self.requests[-1]
-            client_ip, port = self.transport.client
+            client = self.transport.client
+            client_ip, port = client[:2]
+            try:
+                # treat IPv4-mapped IPv6 addresses (dual-stack sockets) as plain IPv4
+                mapped = getattr(ipaddress.ip_address(client_ip), "ipv4_mapped", None)
+                client_ip = str(mapped or client_ip)
+            except ValueError:
+                pass
             proxy_chain = req.getHeader("X-FORWARDED-FOR")
             if proxy_chain and client_ip in _UPSTREAM_IPS:
                 forwarded = proxy_chain.split(", ", 1)[CLIENT]
-                self.transport.client = (forwarded, port)
+                self.transport.client = (forwarded, port) + tuple(client[2:])
 
 
 # Monkey-patch Twisted to handle X-Forwarded-For.
