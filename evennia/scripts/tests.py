@@ -164,6 +164,26 @@ class TestScriptDB(TestCase):
         # Check the script is not recreated as a side-effect
         self.assertFalse(self.scr in ScriptDB.objects.get_all_scripts())
 
+    def test_restart_running_script_stays_active(self):
+        "Restarting a running script (new interval or force_restart) keeps it active in the db"
+        self.scr.start(interval=100)
+        self.assertTrue(
+            ScriptDB.objects.filter(id=self.scr.id).values_list("db_is_active", flat=True)[0]
+        )
+
+        self.scr.start(interval=200)
+        self.assertTrue(self.scr.ndb._task.running)
+        self.assertTrue(
+            ScriptDB.objects.filter(id=self.scr.id).values_list("db_is_active", flat=True)[0]
+        )
+
+        self.scr.start(force_restart=True)
+        self.assertTrue(self.scr.ndb._task.running)
+        self.assertTrue(
+            ScriptDB.objects.filter(id=self.scr.id).values_list("db_is_active", flat=True)[0]
+        )
+        self.scr.stop()
+
 
 class TestIssue3194(BaseEvenniaTest):
     """
