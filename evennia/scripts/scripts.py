@@ -230,6 +230,9 @@ class ScriptBase(ScriptDB, metaclass=TypeclassBase):
             if restart:
                 # a change needed/forced; stop/remove old task
                 self._stop_task()
+                # _stop_task marks the script inactive, but we are about to start it again
+                self.db_is_active = True
+                self.save(update_fields=["db_is_active"])
             else:
                 # task alreaady running and no changes needed
                 return
