@@ -3,7 +3,14 @@ Tests for the webserver X-Forwarded-For handling.
 
 """
 
+import os
 from unittest import mock
+
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "evennia.settings_default")
+
+import django
+
+django.setup()
 
 from django.test import SimpleTestCase
 from twisted.web import http
