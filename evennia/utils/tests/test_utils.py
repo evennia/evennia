@@ -7,6 +7,7 @@ TODO: Not nearly all utilities are covered yet.
 
 import os.path
 import random
+import types
 from datetime import datetime, timedelta
 
 import mock
@@ -408,6 +409,22 @@ class TestImportFunctions(TestCase):
         test_path = self._path_to_file("invalid_filename.py")
         loaded_mod = utils.mod_import_from_path(test_path)
         self.assertIsNone(loaded_mod)
+
+    def test_all_from_module_dict_subclass(self):
+        class MyDict(dict):
+            pass
+
+        mod = types.ModuleType("fake_prototypes")
+        mod.PROTOTYPE = MyDict({"key": "test"})
+        mod.PLAIN = {"key": "plain"}
+        mod.MyDict = MyDict
+        mod._PRIVATE = MyDict({"key": "private"})
+
+        result = utils.all_from_module(mod)
+        self.assertIn("PROTOTYPE", result)
+        self.assertIn("PLAIN", result)
+        self.assertNotIn("MyDict", result)
+        self.assertNotIn("_PRIVATE", result)
 
 
 class LatinifyTest(TestCase):
