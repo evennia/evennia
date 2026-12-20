@@ -25,7 +25,7 @@ import types
 from ast import literal_eval
 from collections import OrderedDict, defaultdict
 from collections.abc import Callable
-from inspect import getmembers, getmodule, getmro, ismodule, trace
+from inspect import getmembers, getmodule, getmro, isclass, isfunction, ismodule, trace
 from os.path import join as osjoin
 from string import punctuation
 from typing import Generic, TypeVar, overload
@@ -1466,7 +1466,13 @@ def all_from_module(module):
         return {}
     # make sure to only return variables actually defined in this
     # module if available (try to avoid imports)
-    members = getmembers(mod, predicate=lambda obj: getmodule(obj) in (mod, None))
+    members = getmembers(
+        mod,
+        predicate=lambda obj: (
+            getmodule(obj) in (mod, None)
+            or not (isclass(obj) or isfunction(obj) or ismodule(obj))
+        ),
+    )
     return dict((key, val) for key, val in members if not key.startswith("_"))
 
 
