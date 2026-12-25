@@ -122,6 +122,11 @@ class ObjManipCommand(COMMAND_DEFAULT_CLASS):
         "exit": settings.BASE_EXIT_TYPECLASS,
     }
 
+    # the prototype resolved by the last get_object_typeclass call, if the
+    # player gave a prototype key in place of a typeclass path. It is applied
+    # to the next object created by _apply_pending_prototype.
+    _pending_prototype = None
+
     def parse(self):
         """
         We need to expand the default parsing to get all
@@ -202,11 +207,17 @@ class ObjManipCommand(COMMAND_DEFAULT_CLASS):
             and other places should take it. While not used by default, one could picture using this
             for things like autodetecting which room to build next based on the current location.
 
+            A `typeclass` string that is not an importable typeclass path is treated as a prototype
+            key; the prototype's typeclass is used instead and its attributes are applied to the
+            created object (see `_apply_pending_prototype`).
+
         """
 
         found_typeclass = typeclass or self.default_typeclasses.get(obj_type, None)
         if not found_typeclass:
             return None, [f"No typeclass found for object type '{obj_type}'."]
+
+        self._pending_prototype = None
 
         try:
             type_class = (
@@ -215,12 +226,64 @@ class ObjManipCommand(COMMAND_DEFAULT_CLASS):
                 else found_typeclass
             )
         except ImportError:
-            return None, [f"Typeclass '{found_typeclass}' could not be imported."]
+            if isinstance(found_typeclass, str):
+                # this isn't an importable typeclass - it might be a prototype key instead
+                prototype = self.find_prototype(found_typeclass)
+                if prototype:
+                    # note: stash only after the recursive call, which would
+                    # otherwise reset _pending_prototype
+                    type_class, errors = self.get_object_typeclass(
+                        obj_type,
+                        prototype.get("typeclass") or self.default_typeclasses.get(obj_type),
+                        method,
+                        **kwargs,
+                    )
+                    self._pending_prototype = prototype
+                    return type_class, errors
+            return None, [
+                f"Typeclass '{found_typeclass}' could not be imported, and no prototype "
+                f"with that key exists."
+            ]
 
         if not hasattr(type_class, "create"):
             return None, [f"Typeclass '{found_typeclass}' is not creatable."]
 
         return type_class, []
+
+    def find_prototype(self, key: str):
+        """
+        Look up a stored or module-based prototype by key.
+
+        Args:
+            key (str): The (prototype key of the) prototype to find.
+
+        Returns:
+            prototype (dict or None): The found prototype, or None if no
+                single prototype matches the key.
+
+        """
+        try:
+            return protlib.search_prototype(key=key.lower(), require_single=True)[0]
+        except (KeyError, protlib.ValidationError):
+            return None
+
+    def _apply_pending_prototype(self, obj):
+        """
+        Apply the prototype resolved by the last get_object_typeclass call
+        (if any) to a newly created object.
+
+        Args:
+            obj (Object): The object to apply a pending prototype to.
+
+        Returns:
+            obj (Object): The object itself.
+
+        """
+        prototype = self._pending_prototype
+        self._pending_prototype = None
+        if prototype and obj:
+            spawner.apply_prototype(obj, prototype, caller=self.caller)
+        return obj
 
 
 class CmdSetObjAlias(COMMAND_DEFAULT_CLASS):
@@ -665,6 +728,10 @@ class CmdCreate(ObjManipCommand):
 
        create/drop button;red : examples.red_button.RedButton
 
+    The typeclass part may also be the key of a saved prototype (see
+    prototypes); the prototype's typeclass is then used and its attributes,
+    tags and locks are applied to the newly created object.
+
     """
 
     key = "@create"
@@ -712,6 +779,8 @@ class CmdCreate(ObjManipCommand):
 
             if not obj:
                 continue
+
+            self._apply_pending_prototype(obj)
 
             if aliases:
                 string = (
@@ -979,6 +1048,10 @@ class CmdDig(ObjManipCommand):
        dig house:myrooms.MyHouseTypeclass
        dig sheer cliff;cliff;sheer = climb up, climb down
 
+    The typeclass part may also be the key of a saved prototype (see
+    prototypes); the prototype's typeclass is then used and its attributes,
+    tags and locks are applied to the newly created object.
+
     This command is a convenient way to build rooms quickly; it creates the
     new room and you can optionally set up exits back and forth between your
     current room and the new one. You can add as many aliases as you
@@ -1042,6 +1115,8 @@ class CmdDig(ObjManipCommand):
         if not new_room:
             return
 
+        self._apply_pending_prototype(new_room)
+
         alias_string = ""
         if new_room.aliases.all():
             alias_string = " (%s)" % ", ".join(new_room.aliases.all())
@@ -1083,6 +1158,8 @@ class CmdDig(ObjManipCommand):
                 if not new_to_exit:
                     return
 
+                self._apply_pending_prototype(new_to_exit)
+
                 alias_string = ""
                 if new_to_exit.aliases.all():
                     alias_string = " (%s)" % ", ".join(new_to_exit.aliases.all())
@@ -1121,6 +1198,7 @@ class CmdDig(ObjManipCommand):
                     self.msg("|rError creating exit:|n %s" % errors)
                 if not new_back_exit:
                     return
+                self._apply_pending_prototype(new_back_exit)
                 alias_string = ""
                 if new_back_exit.aliases.all():
                     alias_string = " (%s)" % ", ".join(new_back_exit.aliases.all())
@@ -1548,6 +1626,10 @@ class CmdOpen(ObjManipCommand):
     can be given both as a #dbref and a name, if that name is globally
     unique.
 
+    The typeclass part may also be the key of a saved prototype (see
+    prototypes); the prototype's typeclass is then used and its attributes,
+    tags and locks are applied to the newly created exit.
+
     """
 
     key = "@open"
@@ -1621,6 +1703,7 @@ class CmdOpen(ObjManipCommand):
                 self.msg("|rError creating exit:|n %s" % errors)
             if not exit_obj:
                 return
+            self._apply_pending_prototype(exit_obj)
             if exit_obj:
                 # storing a destination is what makes it an exit!
                 exit_obj.destination = destination
