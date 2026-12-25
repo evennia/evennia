@@ -257,6 +257,16 @@ class TaskHandler:
         self.stale_timeout = 60
         self._now = False  # used in unit testing to manually set now time
 
+    def load_saved(self):
+        """Read the saved tasks from the ServerConfig without creating them.
+
+        This is called before any of the server start hooks, so that tasks added
+        by them neither reuse the id of a saved task nor overwrite it.
+
+        """
+        value = ServerConfig.objects.conf("delayed_tasks", default=dict)
+        self.to_save = dbunserialize(value) if isinstance(value, str) else value
+
     def load(self):
         """Load from the ServerConfig.
 
@@ -264,34 +274,35 @@ class TaskHandler:
         It populates `self.tasks` according to the ServerConfig.
 
         """
-        to_save = False
-        value = ServerConfig.objects.conf("delayed_tasks", default=dict)
-        if isinstance(value, str):
-            tasks = dbunserialize(value)
-        else:
-            tasks = value
+        self.load_saved()
+        needs_save = False
 
-        # At this point, `tasks` contains a dictionary of still-serialized tasks
-        for task_id, value in tasks.items():
+        # At this point, `to_save` contains a dictionary of still-serialized tasks
+        for task_id, value in list(self.to_save.items()):
+            if task_id in self.tasks:
+                # added while the server was starting
+                continue
             date, callback, args, kwargs = dbunserialize(value)
             if isinstance(callback, tuple):
                 # `callback` can be an object and name for instance methods
                 obj, method = callback
                 if obj is None:
-                    to_save = True
+                    del self.to_save[task_id]
+                    needs_save = True
                     continue
 
                 try:
                     callback = getattr(obj, method)
                 except Exception as e:
                     log_err(f"TaskHandler: Unable to load task {task_id} (disabling it): {e}")
-                    to_save = True
+                    del self.to_save[task_id]
+                    needs_save = True
                     continue
             self.tasks[task_id] = (date, callback, args, kwargs, True, None)
 
         if self.stale_timeout > 0:  # cleanup stale tasks.
             self.clean_stale_tasks()
-        if to_save:
+        if needs_save:
             self.save()
 
     def clean_stale_tasks(self):
@@ -389,7 +400,7 @@ class TaskHandler:
         comp_time = now + delta
         # get an open task id
         task_id = 1
-        while task_id in self.tasks:
+        while task_id in self.tasks or task_id in self.to_save:
             task_id += 1
 
         # record the task to the tasks dictionary
@@ -621,7 +632,10 @@ class TaskHandler:
 
         """
         now = datetime.now()
-        for task_id, (date, callback, args, kwargs, _, _) in self.tasks.items():
+        for task_id, (date, callback, args, kwargs, _, deferred) in self.tasks.items():
+            if deferred is not None:
+                # already scheduled by `add`
+                continue
             self.tasks[task_id] = date, callback, args, kwargs, True, None
             seconds = max(0, (date - now).total_seconds())
             d = deferLater(self.clock, seconds, self.do_task, task_id)
