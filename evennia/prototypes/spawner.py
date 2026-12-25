@@ -879,6 +879,126 @@ def batch_create_object(*objparams):
     return objs
 
 
+def apply_prototype(obj, prototype, caller=None):
+    """
+    Apply a prototype to an already-existing object.
+
+    This adds the prototype's attributes, tags, locks, aliases and nattributes
+    to `obj`, and runs its `exec` code. It is used by building commands
+    (@dig, @create, @open, ...) when a prototype key is given in place of a
+    typeclass path.
+
+    Args:
+        obj (Object): The object to apply the prototype to.
+        prototype (dict or str): A prototype dictionary or the key of a stored
+            prototype.
+        caller (Object, optional): The object requesting the change. Required
+            when using protfuncs that perform searches.
+
+    Returns:
+        obj (Object): The object the prototype was applied to.
+
+    Notes:
+        Creation-time keys (`key`, `location`, `home`, `destination`,
+        `typeclass` and `permissions`) are ignored - the caller of this
+        function owns those at creation time. Everything else is applied on
+        top of whatever the object already has.
+
+    """
+    if isinstance(prototype, str):
+        prototype = search_prototype(prototype, require_single=True)[0]
+
+    prototype = protlib.homogenize_prototype(prototype)
+    prot = flatten_prototype(prototype)
+    init_spawn_kwargs = dict(
+        caller=caller,
+        prototype=prototype,
+        protfunc_raise_errors=True,
+    )
+
+    # these are set by whoever creates the object, not by the prototype
+    for name in _CREATE_OBJECT_KWARGS + ("typeclass", "permissions"):
+        prot.pop(name, None)
+
+    val = prot.pop("locks", "")
+    lock_string = init_spawn_value(val, str, **init_spawn_kwargs)
+
+    val = prot.pop("aliases", [])
+    alias_string = init_spawn_value(val, make_iter, **init_spawn_kwargs)
+
+    val = prot.pop("tags", [])
+    tags = []
+    for tag, category, *data in val:
+        tags.append(
+            (
+                init_spawn_value(tag, str, **init_spawn_kwargs),
+                category,
+                data[0] if data else None,
+            )
+        )
+    prototype_key = prototype.get("prototype_key", None)
+    if prototype_key:
+        # tag the object with the prototype that created it, as spawn() does
+        tags.append((prototype_key, PROTOTYPE_TAG_CATEGORY))
+
+    val = prot.pop("exec", "")
+    execs = init_spawn_value(val, make_iter, **init_spawn_kwargs)
+
+    nattributes = {}
+    for key in [key for key in prot if key.startswith("ndb_")]:
+        nattributes[key.split("_", 1)[1]] = init_spawn_value(
+            prot.pop(key), value_to_obj, **init_spawn_kwargs
+        )
+
+    # the remaining 'attrs' entries are (attrname, value[, category[, locks]]) tuples
+    val = make_iter(prot.pop("attrs", []))
+    attributes = []
+    for attrname, value, *rest in val:
+        attributes.append(
+            (
+                attrname,
+                init_spawn_value(value, **init_spawn_kwargs),
+                rest[0] if rest else None,
+                rest[1] if len(rest) > 1 else None,
+            )
+        )
+
+    # anything else left is a simple attribute
+    for key, value in prot.items():
+        if key in _PROTOTYPE_META_NAMES:
+            continue
+        attributes.append(
+            (
+                key,
+                init_spawn_value(value, value_to_obj_or_any, **init_spawn_kwargs),
+                None,
+                None,
+            )
+        )
+
+    if lock_string:
+        obj.locks.add(lock_string)
+    if alias_string:
+        obj.aliases.batch_add(*alias_string)
+    for key, value in nattributes.items():
+        obj.nattributes.add(key, value)
+    if attributes:
+        obj.attributes.batch_add(*attributes)
+    if tags:
+        obj.tags.batch_add(*tags)
+
+    # run eventual extra code
+    for code in execs:
+        if code:
+            exec(code, {}, {"evennia": evennia, "obj": obj})
+
+    # run the spawned hook
+    if spawn_hook := getattr(obj, "at_object_post_spawn", None):
+        spawn_hook()
+
+    return obj
+
+
 # Spawner mechanism
 
 

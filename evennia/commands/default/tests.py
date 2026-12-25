@@ -1363,6 +1363,62 @@ class TestBuilding(BaseEvenniaCommandTest):
         self.call(building.CmdDig(), "TestRoom1=testroom;tr,back;b", "Created room TestRoom1")
         self.call(building.CmdDig(), "", "Usage: ")
 
+    def test_dig_prototype(self):
+        # a prototype key can be used in place of a typeclass (issue #3161)
+        protlib.save_prototype(
+            {
+                "prototype_key": "kitchen",
+                "typeclass": "evennia.objects.objects.DefaultRoom",
+                "aliases": ["cozy"],
+                "attrs": (("description", "A cozy kitchen"),),
+                "locks": "get:perm(Builder)",
+            }
+        )
+        protlib.save_prototype(
+            {
+                "prototype_key": "wooden_door",
+                "typeclass": "evennia.objects.objects.DefaultExit",
+                "attrs": (("description", "A wooden door"),),
+            }
+        )
+        self.call(
+            building.CmdDig(),
+            "Kitchen:kitchen = northdoor:wooden_door, backdoor",
+            "Created room Kitchen",
+        )
+        room = DefaultRoom.objects.get_family(db_key="Kitchen")
+        self.assertEqual(room.attributes.get("description"), "A cozy kitchen")
+        self.assertEqual(room.aliases.get(), "cozy")
+        self.assertEqual(room.locks.get("get"), "get:perm(Builder)")
+        self.assertTrue(room.tags.has("kitchen", category="from_prototype"))
+        # the exit uses its own prototype
+        to_exit = DefaultExit.objects.get_family(db_key="northdoor")
+        self.assertEqual(to_exit.attributes.get("description"), "A wooden door")
+        self.assertTrue(to_exit.tags.has("wooden_door", category="from_prototype"))
+
+    def test_dig_prototype_missing(self):
+        self.call(
+            building.CmdDig(),
+            "Kitchen:not_a_real_prototype",
+            "Error creating room:",
+        )
+
+    def test_create_prototype(self):
+        protlib.save_prototype(
+            {
+                "prototype_key": "red_button",
+                "aliases": ["button"],
+                "attrs": (("color", "red"),),
+            }
+        )
+        self.call(
+            building.CmdCreate(), "Button:red_button", "You create a new DefaultObject: Button."
+        )
+        button = ObjectDB.objects.filter(db_key="Button")[0]
+        self.assertEqual(button.attributes.get("color"), "red")
+        self.assertEqual(button.aliases.get(), "button")
+        self.assertTrue(button.tags.has("red_button", category="from_prototype"))
+
     def test_tunnel(self):
         self.call(building.CmdTunnel(), "n = TestRoom2;test2", "Created room TestRoom2")
         self.call(building.CmdTunnel(), "", "Usage: ")
