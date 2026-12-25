@@ -14,6 +14,7 @@ from django.test import TestCase
 from parameterized import parameterized
 from twisted.internet import task
 
+from evennia.server.models import ServerConfig
 from evennia.utils import utils
 from evennia.utils.ansi import ANSIString
 from evennia.utils.test_resources import BaseEvenniaTest
@@ -812,6 +813,38 @@ class TestDelay(BaseEvenniaTest):
             timedelay
         )  # Clock must advance to trigger, even if past timedelay
         self.assertEqual(self.char1.ndb.dummy_var, "dummy_func ran")
+        # a finished task must not come back at the next restart
+        self.assertFalse(ServerConfig.objects.conf("delayed_tasks"))
+
+    def test_add_before_load(self):
+        # tasks added by the server start hooks must not affect the saved ones
+        for pers in (True, False):
+            self.char1.ndb.dummy_var = self.char2.ndb.dummy_var = False
+            utils.delay(300, dummy_func, self.char1.dbref, persistent=True)
+            _TASK_HANDLER.clear(False)
+            _TASK_HANDLER.load_saved()
+            utils.delay(10, dummy_func, self.char2.dbref, persistent=pers)
+            _TASK_HANDLER.load()
+            _TASK_HANDLER.create_delays()
+            self.assertEqual(len(_TASK_HANDLER.tasks), 2)
+            self.assertEqual(len(ServerConfig.objects.conf("delayed_tasks")), 2 if pers else 1)
+
+            _TASK_HANDLER.clock.advance(10)
+            self.assertEqual(self.char2.ndb.dummy_var, "dummy_func ran")
+            self.assertFalse(self.char1.ndb.dummy_var)
+            _TASK_HANDLER.clock.advance(290)
+            self.assertEqual(self.char1.ndb.dummy_var, "dummy_func ran")
+            self.assertFalse(_TASK_HANDLER.tasks)
+
+    def test_load_deleted_object(self):
+        # a saved task for an object that no longer exists is dropped
+        utils.delay(self.timedelay, self.obj1.at_init, persistent=True)
+        t = utils.delay(self.timedelay, dummy_func, self.char1.dbref, persistent=True)
+        _TASK_HANDLER.clear(False)
+        self.obj1.delete()
+        _TASK_HANDLER.load()
+        self.assertEqual(list(_TASK_HANDLER.tasks), [t.get_id()])
+        self.assertEqual(list(ServerConfig.objects.conf("delayed_tasks")), [t.get_id()])
 
 
 class TestIntConversions(TestCase):

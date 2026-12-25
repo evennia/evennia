@@ -7,8 +7,10 @@ from unittest import TestCase
 
 from django.test import override_settings
 from mock import DEFAULT, MagicMock, call, patch
+from twisted.internet.task import Clock
 
 import evennia
+from evennia.utils.tests.test_utils import dummy_func
 
 
 @patch("evennia.server.service.LoopingCall", new=MagicMock())
@@ -239,3 +241,22 @@ class TestInitHooks(TestCase):
 
             for hook in (reload, cold):
                 hook.assert_called()
+
+    @override_settings(TEST_ENVIRONMENT=True)
+    def test_run_init_hooks__saved_tasks(self):
+        """Tasks added by a start hook must not replace the saved ones."""
+        from evennia.scripts.taskhandler import TASK_HANDLER
+
+        TASK_HANDLER.clock = Clock()
+        self.addCleanup(TASK_HANDLER.clear)
+        TASK_HANDLER.add(300, dummy_func, "saved", persistent=True)
+
+        for hookname in ("at_server_init", "at_server_cold_start", "at_server_start"):
+            TASK_HANDLER.clear(save=False)
+            with patch.object(
+                self.server,
+                hookname,
+                new=lambda: TASK_HANDLER.add(10, dummy_func, hookname, persistent=True),
+            ):
+                self.server.run_init_hooks("shutdown")
+        self.assertEqual(len(evennia.ServerConfig.objects.conf("delayed_tasks")), 4)

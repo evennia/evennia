@@ -451,7 +451,11 @@ class EvenniaServerService(MultiService):
             mode (str): One of shutdown, reload or reset
 
         """
+        from evennia.scripts.taskhandler import TASK_HANDLER
         from evennia.typeclasses.models import TypedObject
+
+        # protect saved tasks from any tasks added by the hooks below
+        TASK_HANDLER.load_saved()
 
         # start server time and maintenance task
         self.maintenance_task = LoopingCall(self.server_maintenance)
