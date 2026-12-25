@@ -97,6 +97,20 @@ class TestDefaultGuest(BaseEvenniaTest):
         self.assertTrue(account, "Guest account should have been created.")
         self.assertFalse(errors)
 
+    @patch("evennia.accounts.accounts.ChannelDB.objects.get_channel")
+    def test_create_guest_start_location_and_home(self, get_channel):
+        # Guests must spawn at GUEST_START_LOCATION with GUEST_HOME as home,
+        # not at the general START_LOCATION / DEFAULT_HOME.
+        get_channel.connect = MagicMock(return_value=True)
+        with override_settings(GUEST_START_LOCATION=self.room1.dbref, GUEST_HOME=self.room2.dbref):
+            account, errors = DefaultGuest.create(ip=self.ip)
+        self.assertTrue(account, "Guest account should have been created.")
+        self.assertFalse(errors)
+        self.assertTrue(account.characters, "Guest account should have a character.")
+        character = list(account.characters.all())[0]
+        self.assertEqual(character.location, self.room1)
+        self.assertEqual(character.db_home, self.room2)
+
     def test_at_post_login(self):
         self.account.db._last_puppet = self.char1
         self.account.at_post_login(self.session)

@@ -929,6 +929,27 @@ class DefaultAccount(AccountDB, metaclass=TypeclassBase):
                     plural = "" if (max_slots := self.get_character_slots()) == 1 else "s"
                     return f"You may only have a maximum of {max_slots} character{plural}."
 
+    @property
+    def default_start_location(self):
+        """
+        The default location new characters of this account spawn at.
+
+        Subclasses may override this to route characters of this account to
+        a different start location (see `DefaultGuest`).
+        """
+        return ObjectDB.objects.get_id(settings.START_LOCATION)
+
+    @property
+    def default_home(self):
+        """
+        The default home location for new characters of this account.
+
+        Returning `None` (the default) means the object manager's default
+        (`settings.DEFAULT_HOME`) is used. Subclasses may override this to
+        give characters of this account a custom home (see `DefaultGuest`).
+        """
+        return None
+
     def create_character(self, *args, **kwargs):
         """
         Create a character linked to this account.
@@ -960,7 +981,9 @@ class DefaultAccount(AccountDB, metaclass=TypeclassBase):
         Character = class_from_module(character_typeclass)
 
         if "location" not in kwargs:
-            kwargs["location"] = ObjectDB.objects.get_id(settings.START_LOCATION)
+            kwargs["location"] = self.default_start_location
+        if "home" not in kwargs and self.default_home is not None:
+            kwargs["home"] = self.default_home
 
         # Create the character
         character, errs = Character.create(
@@ -1977,6 +2000,23 @@ class DefaultGuest(DefaultAccount):
 
     """
 
+    @property
+    def default_start_location(self):
+        """
+        Guest characters spawn at `settings.GUEST_START_LOCATION` rather than
+        the general `settings.START_LOCATION`.
+        """
+        return ObjectDB.objects.get_id(settings.GUEST_START_LOCATION)
+
+    @property
+    def default_home(self):
+        """
+        Guest characters get `settings.GUEST_HOME` as home (the location
+        e.g. `home`-style commands return them to) instead of
+        `settings.DEFAULT_HOME`.
+        """
+        return ObjectDB.objects.get_id(settings.GUEST_HOME)
+
     @classmethod
     def create(cls, **kwargs):
         """
@@ -2024,18 +2064,19 @@ class DefaultGuest(DefaultAccount):
             else:
                 # build a new account with the found guest username
                 password = "%016x" % getrandbits(64)
-                home = settings.GUEST_HOME
                 permissions = settings.PERMISSION_GUEST_DEFAULT
                 typeclass = settings.BASE_GUEST_TYPECLASS
 
-                # Call parent class creator
+                # Call parent class creator. Note that the guest's start
+                # location and home are picked up from the GUEST_START_LOCATION
+                # and GUEST_HOME settings via the default_start_location and
+                # default_home properties when the character is created.
                 account, errs = super(DefaultGuest, cls).create(
                     guest=True,
                     username=username,
                     password=password,
                     permissions=permissions,
                     typeclass=typeclass,
-                    home=home,
                     ip=ip,
                 )
                 errors.extend(errs)
