@@ -848,6 +848,20 @@ class TestBuilding(BaseEvenniaCommandTest):
         )
         self.call(building.CmdSetObjAlias(), "Obj =", "No aliases to clear.")
 
+    def test_set_obj_alias_updates_exit_command(self):
+        def _exit_command_aliases():
+            self.exit.at_cmdset_get()
+            return sorted(self.exit.cmdset.current.commands[0].aliases)
+
+        self.call(building.CmdSetObjAlias(), "out = o,ou", "Alias(es) for 'out' set to")
+        self.assertEqual(_exit_command_aliases(), ["o", "ou"])
+
+        self.call(building.CmdSetObjAlias(), "/delete out = o", "Alias 'o' deleted from out")
+        self.assertEqual(_exit_command_aliases(), ["ou"])
+
+        self.call(building.CmdSetObjAlias(), "out =", "Cleared aliases from out")
+        self.assertEqual(_exit_command_aliases(), [])
+
     def test_copy(self):
         self.call(
             building.CmdCopy(),
