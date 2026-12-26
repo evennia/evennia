@@ -306,6 +306,7 @@ class CmdSetObjAlias(COMMAND_DEFAULT_CLASS):
                     % (obj.get_display_name(caller), ", ".join(old_aliases))
                 )
                 obj.aliases.clear()
+                obj.at_cmdset_get(force_init=True)
             else:
                 caller.msg("No aliases to clear.")
             return
@@ -318,6 +319,7 @@ class CmdSetObjAlias(COMMAND_DEFAULT_CLASS):
                     obj.aliases.remove(key=self.rhs, category=category)
                     existed = True
             if existed:
+                obj.at_cmdset_get(force_init=True)
                 caller.msg("Alias '%s' deleted from %s." % (self.rhs, obj.get_display_name(caller)))
             else:
                 caller.msg("%s has no alias '%s'." % (obj.get_display_name(caller), self.rhs))
