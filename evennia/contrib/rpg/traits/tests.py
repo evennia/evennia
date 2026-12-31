@@ -12,7 +12,11 @@ from anything import Something
 from mock import MagicMock, patch
 
 from evennia.objects.objects import DefaultCharacter
-from evennia.utils.test_resources import BaseEvenniaTestCase, EvenniaTest
+from evennia.utils.test_resources import (
+    BaseEvenniaTest,
+    BaseEvenniaTestCase,
+    EvenniaTest,
+)
 
 from . import traits
 
@@ -165,6 +169,56 @@ class TraitHandlerTest(_TraitHandlerBase):
         self.assertEqual(trait1.traithandler, self.traithandler)
         self.assertEqual(trait1.get_trait("test1"), trait1)
         self.assertEqual(trait1.get_trait("test2"), trait2)
+
+    def test_unexpected_nonpersistent_data(self):
+        """Keep warning about plain dictionaries in a persistent handler."""
+        with patch.object(traits.logger, "log_warn") as warn:
+            self.assertIsNone(self.traithandler.test1.value)
+            warn.assert_called_once()
+
+
+class TraitStorageTest(BaseEvenniaTest):
+    """Exercise persistent and in-memory storage on the same object."""
+
+    def test_temporary_traits(self):
+        """Share updates across handlers without creating a database Attribute."""
+        with self.assertNumQueries(0), patch.object(traits.logger, "log_warn") as warn:
+            temporary = traits.TraitHandler(self.obj1, persistent=False)
+            temporary.add("speed", trait_type="static", base=10)
+            temporary.speed.mod = 2
+            self.assertIs(temporary.speed, temporary["speed"])
+            reopened = traits.TraitHandler(self.obj1, persistent=False)
+            self.assertEqual(reopened.speed.value, 12)
+            self.assertIs(reopened.speed.get_trait("speed"), reopened.speed)
+            self.assertIsNone(traits.TraitHandler(self.obj2, persistent=False).get("speed"))
+            warn.assert_not_called()
+        self.assertFalse(self.obj1.attributes.has("traits", category="traits"))
+        self.assertEqual(self.obj1.nattributes.get("traits", category="traits")["speed"]["mod"], 2)
+
+    def test_independent_stores(self):
+        """Clearing temporary traits leaves the same persistent keys intact."""
+        saved = traits.TraitHandler(self.obj1)
+        saved.add("hp", trait_type="static", base=50)
+        temporary = traits.TraitHandler(self.obj1, persistent=False)
+        self.assertEqual(len(temporary), 0)
+        temporary.add("hp", trait_type="static", base=5)
+        self.assertEqual(temporary.hp.value, 5)
+        temporary.clear()
+        self.assertIsNone(temporary.get("hp"))
+        self.assertEqual(traits.TraitHandler(self.obj1).hp.value, 50)
+
+    def test_custom_storage(self):
+        """Respect custom keys and categories and discard traits when NAttributes are lost."""
+        temporary = traits.TraitHandler(self.obj1, "stats", "preview", persistent=False)
+        temporary.add("speed", trait_type="static", base=10)
+        self.assertEqual(len(traits.TraitHandler(self.obj1, "stats", "other", persistent=False)), 0)
+        self.assertEqual(
+            len(traits.TraitHandler(self.obj1, "other", "preview", persistent=False)), 0
+        )
+        self.obj1.nattributes.remove("stats", category="preview")
+        self.assertEqual(
+            len(traits.TraitHandler(self.obj1, "stats", "preview", persistent=False)), 0
+        )
 
 
 class TestTrait(_TraitHandlerBase):
