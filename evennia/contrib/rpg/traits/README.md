@@ -10,8 +10,7 @@ themselves to particular value-ranges. One can add/subtract from them easily and
 they can even change dynamically at a particular rate (like you being poisoned or
 healed).
 
-Traits use Evennia Attributes under the hood, making them persistent (they survive
-a server reload/reboot).
+Traits use Evennia Attributes by default, so they survive a server reload or reboot.
 
 ## Installation
 
@@ -55,6 +54,26 @@ When adding the trait, you supply the name of the property (`hunting`) along
 with a more human-friendly name ("Hunting Skill"). The latter will show if you
 print the trait etc. The `trait_type` is important, this specifies which type
 of trait this is (see below).
+
+### Temporary traits
+
+For prototyping or short-lived effects, set `persistent=False` on a separate
+handler. For example, add this property to the character above.
+
+```python
+    @lazy_property
+    def preview_traits(self):
+        return TraitHandler(self, persistent=False)
+```
+
+`self.preview_traits.add("str", "Strength", trait_type="static", base=15)`
+now creates a temporary Strength. Calling `self.preview_traits.clear()` leaves
+`self.traits.str` unchanged.
+
+Temporary traits use the object's NAttributes. Handlers on the same object
+share them when they use the same key and category. You can still set
+`db_attribute_key` and `db_attribute_category` to keep separate sets.
+Temporary data is lost on server reload or when the object leaves memory.
 
 ### TraitProperties
 

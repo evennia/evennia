@@ -9,8 +9,8 @@ A `Trait` represents a modifiable property on (usually) a Character. They can
 be used to represent everything from attributes (str, agi etc) to skills
 (hunting 10, swords 14 etc) and dynamically changing things like HP, XP etc.
 
-Traits use Evennia Attributes under the hood, making them persistent (they survive
-a server reload/reboot).
+Traits use persistent Evennia Attributes by default. For temporary traits that
+can be discarded on reload, use `TraitHandler(self, persistent=False)`.
 
 ## Installation
 
@@ -555,28 +555,31 @@ class TraitHandler:
 
     """
 
-    def __init__(self, obj, db_attribute_key="traits", db_attribute_category="traits"):
+    def __init__(
+        self, obj, db_attribute_key="traits", db_attribute_category="traits", *, persistent=True
+    ):
         """
         Initialize the handler and set up its internal Attribute-based storage.
 
         Args:
             obj (Object): Parent Object typeclass for this TraitHandler
-            db_attribute_key (str): Name of the DB attribute for trait data storage.
-            db_attribute_category (str):  Name of DB attribute's category to trait data storage.
+            db_attribute_key (str): Attribute key for trait data in either store.
+            db_attribute_category (str): Attribute category for trait data in either store.
+            persistent (bool): Use database Attributes by default. Set to False to
+                store traits in the object's in-memory NAttributes instead. These
+                traits are lost when the object leaves memory or the server reloads.
 
         """
         # load the available classes, if necessary
         _delayed_import_trait_classes()
 
-        # initialize any
-        # Note that .trait_data retains the connection to the database, meaning every
-        # update we do to .trait_data automatically syncs with database.
-        self.trait_data = obj.attributes.get(db_attribute_key, category=db_attribute_category)
+        self._persistent = persistent
+        storage = obj.attributes if persistent else obj.nattributes
+        self.trait_data = storage.get(db_attribute_key, category=db_attribute_category)
         if self.trait_data is None:
-            # no existing storage; initialize it, we then have to fetch it again
-            # to retain the db connection
-            obj.attributes.add(db_attribute_key, {}, category=db_attribute_category)
-            self.trait_data = obj.attributes.get(db_attribute_key, category=db_attribute_category)
+            storage.add(db_attribute_key, {}, category=db_attribute_category)
+            # Read back the live mapping so persistent updates still reach the database.
+            self.trait_data = storage.get(db_attribute_key, category=db_attribute_category)
         self._cache = {}
 
     def __len__(self):
@@ -591,7 +594,7 @@ class TraitHandler:
             trait_key (str): The Trait-key, like "hp".
             value (any): Data to store.
         """
-        if trait_key in ("trait_data", "_cache"):
+        if trait_key in ("trait_data", "_cache", "_persistent"):
             _SA(self, trait_key, value)
         else:
             trait_cls = self._get_trait_class(trait_key=trait_key)
@@ -881,7 +884,7 @@ class Trait:
         self._data = self.__class__.validate_input(self.__class__, trait_data)
         self.traithandler = handler
 
-        if not isinstance(trait_data, _SaverDict):
+        if not isinstance(trait_data, _SaverDict) and getattr(handler, "_persistent", True):
             logger.log_warn(
                 f"Non-persistent Trait data ({type(trait_data).__name__}) loaded for {type(self).__name__}."
             )
